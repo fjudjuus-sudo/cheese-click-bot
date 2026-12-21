@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Say cheese</title>
+<style>
+  :root { --bg:#0e0e10; --surface:#1b1b1f; --text:#f2f1ee; --muted:#9a9aa2; --accent:#ffd23f; --danger:#ff6b5e; }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; padding:24px; }
+  .card { width:100%; max-width:420px; background:var(--surface); border-radius:18px; padding:26px 22px; text-align:center; }
+  h1 { margin:0 0 6px; font-size:1.4rem; }
+  p { color:var(--muted); font-size:0.92rem; line-height:1.5; }
+  .frame { position:relative; width:100%; aspect-ratio:4/3; border-radius:14px; overflow:hidden; background:#000; margin:18px 0; }
+  video, canvas { width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+  canvas { display:none; }
+  button { width:100%; padding:13px; border:none; border-radius:10px; font-size:1rem; font-weight:600; cursor:pointer; margin-top:8px; }
+  .primary { background: var(--accent); color:#1a1a1a; }
+  .status { margin-top:12px; font-size:0.85rem; color: var(--muted); }
+  .status.error { color: var(--danger); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="headline">Say cheese 📸</h1>
+    <p id="sub">Tapping below takes a photo with your camera, right now, and sends it to the person who shared this link. Only tap it if that's okay with you.</p>
+    <div class="frame">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="canvas"></canvas>
+    </div>
+    <button class="primary" id="startBtn">Yes, take my photo and send it</button>
+    <p class="status" id="status"></p>
+  </div>
+
+<script>
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const startBtn = document.getElementById('startBtn');
+  const statusEl = document.getElementById('status');
+  const headline = document.getElementById('headline');
+  const sub = document.getElementById('sub');
+
+  function setStatus(msg, isError) {
+    statusEl.textContent = msg || '';
+    statusEl.classList.toggle('error', !!isError);
+  }
+
+  async function start() {
+    startBtn.disabled = true;
+    setStatus('Opening camera…');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+      video.srcObject = stream;
+      await video.play();
+      setTimeout(() => capture(stream), 700);
+    } catch (err) {
+      setStatus("Couldn't access the camera. Please allow camera access and try again.", true);
+      startBtn.disabled = false;
+    }
+  }
+
+  function capture(stream) {
+    const track = stream.getVideoTracks()[0];
+    const s = track.getSettings ? track.getSettings() : {};
+    const w = s.width || video.videoWidth || 640;
+    const h = s.height || video.videoHeight || 480;
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(w, 0); ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, w, h);
+    stream.getTracks().forEach(t => t.stop());
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    send(dataUrl);
+  }
+
+  async function send(dataUrl) {
+    setStatus('Sending…');
+    try {
+      const res = await fetch('/api/photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: dataUrl })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        headline.textContent = 'Sent ✅';
+        sub.textContent = "Thanks — that's it, you're done here.";
+        setStatus('');
+      } else {
+        setStatus('Something went wrong sending the photo: ' + (data.error || 'unknown error'), true);
+      }
+    } catch (e) {
+      setStatus('Could not reach the server.', true);
+    }
+  }
+
+  startBtn.addEventListener('click', start);
+</script>
+</body>
+</html>
